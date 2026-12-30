@@ -1,0 +1,6 @@
+{
+  "name": "SHOPNEX BD",
+  "description": "SHOPNEX BD – Smart Shopping, Better Living. Premium Bangladeshi e-commerce marketplace with authentic electronics, fashion, lifestyle essentials, fast nationwide delivery, Cash on Delivery, bKash, and verified reviews.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

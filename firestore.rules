@@ -1,0 +1,166 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isOptionalBoundedList(data, key, maxLen) {
+      return !(key in data) || (
+        data[key] is list &&
+        data[key].size() <= maxLen &&
+        (data[key].size() == 0 || data[key][0] is string)
+      );
+    }
+
+    function isValidLearnerProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'xp', 'streakDays', 'completedLessonsCount', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'email', 'gradeLevel', 'dailyGoalMinutes', 'todayMinutes',
+          'xp', 'streakDays', 'lastStudyDate', 'completedLessonsCount',
+          'enrolledCourseIds', 'savedCourseIds', 'badgeIds', 'completedChallengeIds',
+          'createdAt', 'updatedAt'
+        ])
+        && data.uid is string && isValidId(data.uid) && data.uid == request.auth.uid
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 150
+        && (!('gradeLevel' in data) || data.gradeLevel in ['Middle School', 'High School', 'University', 'Self-Learner'])
+        && (!('dailyGoalMinutes' in data) || (data.dailyGoalMinutes is number && data.dailyGoalMinutes >= 5 && data.dailyGoalMinutes <= 300))
+        && (!('todayMinutes' in data) || (data.todayMinutes is number && data.todayMinutes >= 0 && data.todayMinutes <= 1440))
+        && data.xp is number && data.xp >= 0 && data.xp <= 1000000
+        && data.streakDays is number && data.streakDays >= 0 && data.streakDays <= 3650
+        && (!('lastStudyDate' in data) || (data.lastStudyDate is string && data.lastStudyDate.size() <= 20))
+        && data.completedLessonsCount is number && data.completedLessonsCount >= 0 && data.completedLessonsCount <= 5000
+        && isOptionalBoundedList(data, 'enrolledCourseIds', 50)
+        && isOptionalBoundedList(data, 'savedCourseIds', 50)
+        && isOptionalBoundedList(data, 'badgeIds', 50)
+        && isOptionalBoundedList(data, 'completedChallengeIds', 50)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCourseProgress(data, pathCourseId) {
+      return data.keys().hasAll(['ownerId', 'courseId', 'completedLessonIds', 'percentComplete', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'courseId', 'completedLessonIds', 'lastLessonId', 'percentComplete', 'updatedAt'])
+        && data.ownerId is string && isValidId(data.ownerId) && data.ownerId == request.auth.uid
+        && data.courseId is string && isValidId(data.courseId) && data.courseId == pathCourseId
+        && data.completedLessonIds is list && data.completedLessonIds.size() <= 100
+        && (data.completedLessonIds.size() == 0 || data.completedLessonIds[0] is string)
+        && (!('lastLessonId' in data) || (data.lastLessonId is string && data.lastLessonId.size() <= 128))
+        && data.percentComplete is number && data.percentComplete >= 0 && data.percentComplete <= 100
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidQuizAttempt(data) {
+      return data.keys().hasAll(['ownerId', 'quizTitle', 'category', 'score', 'totalQuestions', 'percent', 'xpEarned', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'courseId', 'quizTitle', 'category', 'score', 'totalQuestions', 'percent', 'xpEarned', 'createdAt'])
+        && data.ownerId is string && isValidId(data.ownerId) && data.ownerId == request.auth.uid
+        && (!('courseId' in data) || (data.courseId is string && data.courseId.size() <= 128))
+        && data.quizTitle is string && data.quizTitle.size() >= 1 && data.quizTitle.size() <= 160
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 60
+        && data.score is number && data.score >= 0 && data.score <= 100
+        && data.totalQuestions is number && data.totalQuestions >= 1 && data.totalQuestions <= 100
+        && data.percent is number && data.percent >= 0 && data.percent <= 100
+        && data.xpEarned is number && data.xpEarned >= 0 && data.xpEarned <= 500
+        && data.createdAt is timestamp;
+    }
+
+    function isValidLeaderboardEntry(data, pathUserId) {
+      return data.keys().hasAll(['userId', 'displayName', 'xp', 'streakDays', 'completedLessonsCount', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'displayName', 'xp', 'streakDays', 'completedLessonsCount', 'updatedAt'])
+        && data.userId is string && isValidId(data.userId) && data.userId == pathUserId && data.userId == request.auth.uid
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.xp is number && data.xp >= 0 && data.xp <= 1000000
+        && data.streakDays is number && data.streakDays >= 0 && data.streakDays <= 3650
+        && data.completedLessonsCount is number && data.completedLessonsCount >= 0 && data.completedLessonsCount <= 5000
+        && data.updatedAt is timestamp;
+    }
+
+    // ---- Learners (Strict PII Isolation) ----
+    match /learners/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isVerified() && isValidId(userId) && isOwner(userId)
+        && isValidLearnerProfile(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(userId) && isOwner(userId)
+        && isValidLearnerProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'gradeLevel', 'dailyGoalMinutes', 'todayMinutes',
+          'xp', 'streakDays', 'lastStudyDate', 'completedLessonsCount',
+          'enrolledCourseIds', 'savedCourseIds', 'badgeIds', 'completedChallengeIds',
+          'updatedAt'
+        ]);
+      allow delete: if false;
+
+      match /courseProgress/{courseId} {
+        allow get: if isValidId(userId) && isValidId(courseId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerified() && isValidId(userId) && isValidId(courseId) && isOwner(userId)
+          && isValidCourseProgress(incoming(), courseId)
+          && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(userId) && isValidId(courseId) && isOwner(userId)
+          && isValidCourseProgress(incoming(), courseId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().courseId == existing().courseId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['completedLessonIds', 'lastLessonId', 'percentComplete', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(courseId) && isOwner(userId);
+      }
+
+      match /quizAttempts/{attemptId} {
+        allow get: if isValidId(userId) && isValidId(attemptId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerified() && isValidId(userId) && isValidId(attemptId) && isOwner(userId)
+          && isValidQuizAttempt(incoming())
+          && incoming().createdAt == request.time;
+        allow update, delete: if false;
+      }
+    }
+
+    // ---- Leaderboard (Public Non-PII Read, Owner Write) ----
+    match /leaderboard/{userId} {
+      allow get: if isValidId(userId);
+      allow list: if resource.data.xp >= 0;
+      allow create: if isVerified() && isValidId(userId) && isOwner(userId)
+        && isValidLeaderboardEntry(incoming(), userId)
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(userId) && isOwner(userId)
+        && isValidLeaderboardEntry(incoming(), userId)
+        && incoming().userId == existing().userId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'xp', 'streakDays', 'completedLessonsCount', 'updatedAt']);
+      allow delete: if false;
+    }
+  }
+}
